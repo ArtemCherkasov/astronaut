@@ -1,3 +1,44 @@
+html, body {
+	height: 100%;
+}
+
 body {
-	background-color: gray;
+	margin: 0;
+	background-color: #08080f;
+	background-image: radial-gradient(circle at 50% 40%, #1b2140 0%, #08080f 70%);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	font-family: Consolas, "Courier New", monospace;
+}
+
+.stage {
+	position: relative;
+	line-height: 0;
+}
+
+#astronautAnimation {
+	display: block;
+	width: 1024px;
+	max-width: 96vw;
+	height: auto;
+	background: #101020;
+	border: 2px solid #2a3360;
+	border-radius: 4px;
+	box-shadow: 0 0 48px rgba(90, 130, 255, 0.35);
+	image-rendering: pixelated;
+	image-rendering: crisp-edges;
+}
+
+.hud {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -28px;
+	text-align: center;
+	font-size: 13px;
+	line-height: 1.4;
+	letter-spacing: 1px;
+	color: #7f8cc4;
 }

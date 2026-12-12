@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="UTF-8">
+		<title>Astronaut — preview</title>
+		<script language="javascript" src="js/frameworks/jquery-2.1.0.min.js"></script>
+		<script>
+			// Deterministic stepping: the game loop never advances on its own, so a
+			// headless screenshot always captures exactly the frame we scripted.
+			window.__queue = [];
+			window.__time = 0;
+
+			window.requestAnimationFrame = function(callback){
+				window.__queue.push(callback);
+				return window.__queue.length;
+			};
+
+			window.__step = function(frames){
+				for (var i = 0; i < frames; i++){
+					var batch = window.__queue;
+					window.__queue = [];
+					window.__time += 1000 / 60;
+					for (var j = 0; j < batch.length; j++){
+						batch[j](window.__time);
+					}
+				}
+			};
+
+			window.__key = function(code, down){
+				var event = new KeyboardEvent(down ? "keydown" : "keyup", { bubbles: true, cancelable: true });
+				Object.defineProperty(event, "keyCode", { get: function(){ return code; } });
+				window.dispatchEvent(event);
+			};
+
+			window.__placeOn = function(tierIndex, x){
+				var platform = level1.platforms[tierIndex];
+				astronaut.x = (x === undefined) ? platform.x + 40 : x;
+				astronaut.y = platform.y - astronaut.height;
+				astronaut.vy = 0;
+				astronaut.grounded = true;
+				astronaut.platform = platform;
+				level1.snapCamera();
+			};
+		</script>
+		<script language="javascript" src="js/main.js"></script>
+		<script language="javascript" src="js/level_1/level_1.js"></script>
+		<script language="javascript" src="js/weapon/blaster.js"></script>
+		<script language="javascript" src="js/astronaut/astronaut.js"></script>
+		<link rel="stylesheet" href="css/style.css" type="text/css" media="screen" />
+	</head>
+	<body>
+		<div class="stage">
+			<canvas id="astronautAnimation"></canvas>
+			<div class="hud"><b>&larr; &rarr;</b> или <b>A D</b> &mdash; движение&nbsp;&nbsp;&middot;&nbsp;&nbsp;<b>&uarr;</b> или <b>Пробел</b> &mdash; прыжок&nbsp;&nbsp;&middot;&nbsp;&nbsp;<b>&darr;</b> или <b>S</b> &mdash; спрыгнуть этажом ниже&nbsp;&nbsp;&middot;&nbsp;&nbsp;<b>Ctrl</b> &mdash; огонь из бластера</div>
+		</div>
+		<script>
+			function whenReady(callback){
+				if (window.level1 && window.astronaut && window.input){
+					callback();
+					return;
+				}
+				setTimeout(function(){ whenReady(callback); }, 16);
+			}
+
+			whenReady(function(){
+				var scene = (location.search.match(/scene=(\w+)/) || [])[1] || "ground";
+
+				if (scene === "ground"){
+					window.__step(30);
+				} else if (scene === "air"){
+					window.__placeOn(3, 260);
+					window.__step(6);
+					window.__key(38, true);
+					window.__step(20);
+				} else if (scene === "fire"){
+					window.__placeOn(2, 760);
+					window.__step(6);
+					window.__key(17, true);
+					window.__step(26);
+				} else if (scene === "tops"){
+					window.__placeOn(5, 300);
+					window.__step(20);
+				}
+			});
+		</script>
+	</body>
+</html>
