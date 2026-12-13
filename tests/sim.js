@@ -1,6 +1,6 @@
 // Headless physics/camera harness: drives the real game loop with fixed
-// 1/60 s steps and asserts the jump, the one-way platforms, the drop-through
-// and the camera clamps. Run with: node tests/sim.js
+// 1/60 s frames and asserts jump physics, one-way slabs, drop-through, camera
+// clamps and sprite-sheet indexing. Run with: node tests/sim.js
 
 var fs = require("fs");
 var path = require("path");
@@ -11,9 +11,19 @@ var stubs = require("./stubs");
 
 var ROOT = path.join(__dirname, "..");
 var FILES = [
-	"js/level_1/level_1.js",
-	"js/weapon/blaster.js",
-	"js/astronaut/astronaut.js",
+	"js/core/settings.js",
+	"js/core/utils.js",
+	"js/core/input.js",
+	"js/core/assets.js",
+	"js/core/camera.js",
+	"js/core/entity.js",
+	"js/core/physics.js",
+	"js/core/scene.js",
+	"js/game.js",
+	"js/levels/level1.js",
+	"js/entities/astronaut.js",
+	"js/entities/blaster.js",
+	"js/scenes/level1.js",
 	"js/main.js"
 ];
 
@@ -23,14 +33,17 @@ for (var f = 0; f < FILES.length; f++){
 	});
 }
 
-var images = {
-	"image/tower.png": { width: 1600, height: 1280 },
-	"image/astronaut.png": { width: 896, height: 128 },
-	"image/blaster.png": { width: 32, height: 32 }
+var assets = {
+	tower: { width: 1600, height: 1280 },
+	astronaut: { width: 896, height: 128 },
+	blaster: { width: 32, height: 32 }
 };
 
-startGame(images);
+App.Game.start(stubs.canvas, assets);
 
+var game = App.game;
+var scene = game.scene;
+var astronaut = scene.player;
 var results = { passed: 0, failed: 0 };
 
 function test(name, body){
@@ -45,11 +58,16 @@ function test(name, body){
 }
 
 function feet(){
-	return astronaut.y + astronaut.height;
+	return astronaut.bottom();
+}
+
+function bolts(){
+	return scene.entitiesOfType("projectile");
 }
 
 function placeOn(tierIndex, x){
-	var platform = level1.platforms[tierIndex];
+	var platform = scene.platforms[tierIndex];
+
 	astronaut.x = (x === undefined) ? platform.x + 20 : x;
 	astronaut.y = platform.y - astronaut.height;
 	astronaut.vy = 0;
@@ -57,41 +75,43 @@ function placeOn(tierIndex, x){
 	astronaut.platform = platform;
 	astronaut.coyoteTime = 0;
 	astronaut.jumpBuffer = 0;
-	level1.snapCamera();
+	scene.camera.snap();
 }
 
 function releaseAll(){
-	[37, 38, 39, 40, 65, 68, 83, 87, 32].forEach(function(code){
+	[17, 37, 38, 39, 40, 65, 68, 83].forEach(function(code){
 		stubs.key(code, false);
 	});
 	stubs.step(1);
 }
 
-test("boot: canvas is the viewport, level is the tower", function(){
+test("boot: canvas is the viewport, scene is the tower", function(){
 	assert.strictEqual(stubs.canvas.width, 1024);
 	assert.strictEqual(stubs.canvas.height, 640);
-	assert.strictEqual(level1.width, 1600);
-	assert.strictEqual(level1.height, 1280);
-	assert.strictEqual(astronaut.y, 1232 - 128);
+	assert.strictEqual(scene.width, 1600);
+	assert.strictEqual(scene.height, 1280);
+	assert.strictEqual(astronaut.y, scene.groundY - astronaut.height);
+	assert.strictEqual(scene.entities.length, 1);
+	assert.strictEqual(scene.player, astronaut);
 });
 
-test("geometry: 200 px between tiers, gaps stay jumpable", function(){
-	var tiers = level1.platforms.slice(0, 6);
-	for (var i = 1; i < tiers.length; i++){
-		assert.strictEqual(tiers[i - 1].y - tiers[i].y, 200);
+test("geometry: 200 px between tiers, lower tiers are one-way", function(){
+	for (var i = 1; i < scene.platforms.length; i++){
+		assert.strictEqual(scene.platforms[i - 1].y - scene.platforms[i].y, 200);
 	}
-	assert.strictEqual(level1.platforms[0].y, 1232);
-	assert.strictEqual(level1.platforms[0].oneWay, false);
-	for (i = 1; i < tiers.length; i++){
-		assert.strictEqual(tiers[i].oneWay, true);
+	assert.strictEqual(scene.platforms[0].oneWay, false);
+	for (i = 1; i < scene.platforms.length; i++){
+		assert.strictEqual(scene.platforms[i].oneWay, true);
 	}
 });
 
 test("jump apex reaches a full tier plus margin", function(){
 	placeOn(0, 200);
 	stubs.key(38, true);
+
 	var startFeet = feet();
 	var minFeet = startFeet;
+
 	for (var i = 0; i < 120; i++){
 		stubs.step(1);
 		minFeet = Math.min(minFeet, feet());
@@ -100,6 +120,7 @@ test("jump apex reaches a full tier plus margin", function(){
 		}
 	}
 	stubs.key(38, false);
+
 	assert.ok(startFeet - minFeet >= 224, "rise was only " + (startFeet - minFeet));
 	assert.ok(startFeet - minFeet <= 300, "rise was too high: " + (startFeet - minFeet));
 });
@@ -112,6 +133,30 @@ test("ground -> tier 1 through the one-way pass", function(){
 	stubs.step(2);
 	assert.ok(astronaut.grounded, "not grounded after jump");
 	assert.strictEqual(feet(), 1032);
+});
+
+test("space starts a jump", function(){
+	placeOn(0, 200);
+	stubs.key(32, true);
+	stubs.step(3);
+	assert.ok(astronaut.vy < 0 && !astronaut.grounded, "space did not start a jump");
+	stubs.key(32, false);
+	stubs.step(140);
+});
+
+test("ctrl fires and W no longer jumps", function(){
+	placeOn(0, 400);
+	stubs.key(87, true);
+	stubs.step(5);
+	assert.strictEqual(astronaut.grounded, true, "W still jumps");
+	stubs.key(87, false);
+
+	var before = bolts().length;
+	stubs.key(17, true);
+	stubs.step(2);
+	assert.ok(bolts().length > before, "ctrl does not fire");
+	stubs.key(17, false);
+	stubs.step(400);
 });
 
 test("tier 1 -> tier 2", function(){
@@ -214,7 +259,7 @@ test("x clamps to the level bounds", function(){
 
 	stubs.key(39, true);
 	stubs.step(600);
-	assert.strictEqual(astronaut.x, 1600 - 128);
+	assert.strictEqual(astronaut.x, 1600 - astronaut.width);
 	stubs.key(39, false);
 	stubs.step(1);
 });
@@ -222,35 +267,36 @@ test("x clamps to the level bounds", function(){
 test("ceiling stops the jump on the top tier", function(){
 	placeOn(5, 300);
 	stubs.key(38, true);
+
 	var minY = astronaut.y;
 	for (var i = 0; i < 60; i++){
 		stubs.step(1);
 		minY = Math.min(minY, astronaut.y);
 	}
 	stubs.key(38, false);
-	assert.strictEqual(minY, level1.ceilingY);
+	assert.strictEqual(minY, scene.ceilingY);
 });
 
 test("camera clamps on both axes", function(){
 	placeOn(0, 200);
-	level1.snapCamera();
-	assert.strictEqual(Math.round(level1.camera.y), 640);
-	assert.strictEqual(Math.round(level1.camera.x), 0);
+	scene.camera.snap();
+	assert.strictEqual(Math.round(scene.camera.y), 640);
+	assert.strictEqual(Math.round(scene.camera.x), 0);
 
 	stubs.key(39, true);
 	stubs.step(600);
 	stubs.key(39, false);
 	stubs.step(120);
-	assert.strictEqual(Math.round(level1.camera.x), 576);
+	assert.strictEqual(Math.round(scene.camera.x), 576);
 
 	placeOn(5, 300);
-	level1.snapCamera();
-	assert.strictEqual(Math.round(level1.camera.y), 0);
+	scene.camera.snap();
+	assert.strictEqual(Math.round(scene.camera.y), 0);
 
 	placeOn(0, 0);
-	level1.snapCamera();
+	scene.camera.snap();
 	stubs.step(1);
-	assert.strictEqual(Math.round(level1.camera.x), 0);
+	assert.strictEqual(Math.round(scene.camera.x), 0);
 });
 
 test("background source rect never leaves the image", function(){
@@ -259,24 +305,36 @@ test("background source rect never leaves the image", function(){
 	];
 
 	for (var i = 0; i < corners.length; i++){
-		level1.camera.x = corners[i][0];
-		level1.camera.y = corners[i][1];
+		scene.camera.x = corners[i][0];
+		scene.camera.y = corners[i][1];
 		stubs.resetDrawCalls();
-		level1.render();
+		scene.render();
 
 		var call = stubs.drawCalls[0];
-		var sx = call[0];
-		var sy = call[1];
-		var sw = call[2];
-		var sh = call[3];
-		assert.ok(sx >= 0 && sy >= 0, "negative source origin " + sx + "," + sy);
-		assert.ok(sx + sw <= 1600, "right edge " + (sx + sw));
-		assert.ok(sy + sh <= 1280, "bottom edge " + (sy + sh));
+		var sourceX = call[0];
+		var sourceY = call[1];
+		var sourceWidth = call[2];
+		var sourceHeight = call[3];
+
+		assert.ok(sourceX >= 0 && sourceY >= 0, "negative source origin " + sourceX + "," + sourceY);
+		assert.ok(sourceX + sourceWidth <= 1600, "right edge " + (sourceX + sourceWidth));
+		assert.ok(sourceY + sourceHeight <= 1280, "bottom edge " + (sourceY + sourceHeight));
 	}
+});
+
+test("scene coordinates line up with the background viewport", function(){
+	placeOn(2, 700);
+	stubs.resetDrawCalls();
+	scene.render();
+
+	var call = stubs.drawCalls[0];
+	assert.strictEqual(call[0], scene.camera.originX());
+	assert.strictEqual(call[1], scene.camera.originY());
 });
 
 test("walk cycle never shows the airborne frame", function(){
 	placeOn(0, 200);
+
 	var seen = {};
 	stubs.key(39, true);
 	for (var i = 0; i < 600; i++){
@@ -286,67 +344,99 @@ test("walk cycle never shows the airborne frame", function(){
 	stubs.key(39, false);
 	stubs.step(1);
 
-	assert.ok(!seen[astronaut.airFrameIndex], "air frame leaked into the walk cycle: " + Object.keys(seen).join(","));
+	assert.ok(!seen[astronaut.airFrame], "air frame leaked into the walk cycle: " + Object.keys(seen).join(","));
 	assert.ok(seen[0] !== undefined && seen[1] !== undefined && seen[3] !== undefined);
 });
 
 test("airborne frame is used while falling", function(){
 	placeOn(2, 620);
 	stubs.key(37, true);
-	stubs.step(25);
-	assert.strictEqual(astronaut.grounded, false);
-	assert.strictEqual(astronaut.frameIndex, astronaut.airFrameIndex);
+	for (var i = 0; i < 60 && astronaut.grounded; i++){
+		stubs.step(1);
+	}
+	assert.strictEqual(astronaut.grounded, false, "never left the tier");
+	assert.strictEqual(astronaut.frameIndex, astronaut.airFrame);
 	stubs.key(37, false);
 	stubs.step(240);
 });
 
+test("landing while walking never shows the airborne frame on the ground", function(){
+	placeOn(2, 700);
+	stubs.key(37, true);
+	for (var i = 0; i < 90 && astronaut.grounded; i++){
+		stubs.step(1);
+	}
+	assert.strictEqual(astronaut.grounded, false);
+	assert.strictEqual(astronaut.frameIndex, astronaut.airFrame);
+
+	for (i = 0; i < 120 && !astronaut.grounded; i++){
+		stubs.step(1);
+	}
+
+	assert.ok(astronaut.grounded, "never landed");
+	assert.ok(astronaut.frameIndex < astronaut.walkFrames, "air frame drawn on the ground: " + astronaut.frameIndex);
+	stubs.key(37, false);
+	stubs.step(2);
+});
+
 test("projectiles spawn on the hand line, in air too", function(){
 	placeOn(1, 300);
-	stubs.key(32, true);
+	astronaut.shootCooldown = 0;
+	stubs.key(17, true);
 	stubs.step(1);
-	assert.ok(level1.projectiles.length >= 1, "no bolt spawned");
-	var bolt = level1.projectiles[level1.projectiles.length - 1];
-	assert.ok(Math.abs(bolt.y - (astronaut.y + 62 - 16)) < 0.001, "bolt y " + bolt.y + " vs " + (astronaut.y + 62 - 16));
+	assert.ok(bolts().length >= 1, "no bolt spawned");
+
+	var bolt = bolts()[bolts().length - 1];
+	assert.ok(Math.abs(bolt.y - (astronaut.y + 62 - 16)) < 0.001, "bolt y " + bolt.y);
 
 	stubs.step(120);
-	stubs.key(32, false);
+	stubs.key(17, false);
 	stubs.step(1);
 
 	placeOn(1, 300);
+	astronaut.shootCooldown = 0;
 	stubs.key(38, true);
 	stubs.step(12);
 	assert.strictEqual(astronaut.grounded, false);
-	var beforeX = level1.projectiles.length;
-	stubs.key(32, true);
+
+	var before = bolts().length;
+	astronaut.shootCooldown = 0;
+	stubs.key(17, true);
 	stubs.step(1);
-	assert.ok(level1.projectiles.length > beforeX, "no bolt while airborne");
-	bolt = level1.projectiles[level1.projectiles.length - 1];
+	assert.ok(bolts().length > before, "no bolt while airborne");
+
+	bolt = bolts()[bolts().length - 1];
 	assert.ok(Math.abs(bolt.y - (astronaut.y + 62 - 16)) < 0.001, "airborne bolt y " + bolt.y);
 
 	stubs.key(38, false);
-	stubs.key(32, false);
+	stubs.key(17, false);
 	stubs.step(400);
-	assert.strictEqual(level1.projectiles.length, 0, "bolts never expired");
+	assert.strictEqual(bolts().length, 0, "bolts never expired");
 });
 
-test("bolt travels in the facing direction and inside the level", function(){
+test("bolt travels in the facing direction and expires", function(){
 	placeOn(1, 700);
 	astronaut.facing = -1;
 	astronaut.shootCooldown = 0;
 	astronaut.shoot();
-	var bolt = level1.projectiles[level1.projectiles.length - 1];
+
+	var bolt = bolts()[bolts().length - 1];
 	var startX = bolt.x;
+
 	stubs.step(5);
 	assert.ok(bolt.x < startX, "facing left but bolt moved right");
+
 	stubs.step(400);
-	assert.ok(level1.projectiles.indexOf(bolt) === -1, "bolt did not expire");
+	assert.ok(bolts().indexOf(bolt) === -1, "bolt did not expire");
+	assert.ok(scene.entities.indexOf(bolt) === -1, "dead bolt still in the scene");
 });
 
 test("bolt y follows the astronaut, not the ground", function(){
 	placeOn(5, 300);
 	astronaut.shootCooldown = 0;
 	astronaut.shoot();
-	var bolt = level1.projectiles[level1.projectiles.length - 1];
+
+	var bolt = bolts()[bolts().length - 1];
 	assert.strictEqual(bolt.y, 232 - 128 + 62 - 16);
 	releaseAll();
 });

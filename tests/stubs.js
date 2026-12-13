@@ -23,8 +23,10 @@ var ctx = {
 	fillRect: function(){},
 	createRadialGradient: makeGradient,
 	clearRect: function(){},
-	drawImage: function(){
-		drawCalls.push(Array.prototype.slice.call(arguments, 1).concat([arguments[0].width, arguments[0].height]));
+	drawImage: function(image){
+		var args = Array.prototype.slice.call(arguments, 1);
+		args.push(image.width, image.height);
+		drawCalls.push(args);
 	}
 };
 
@@ -43,8 +45,15 @@ global.window = {
 		}
 		listeners[type].push(handler);
 	},
-	dispatch: function(type, event){
+	removeEventListener: function(type, handler){
 		var handlers = listeners[type] || [];
+		var index = handlers.indexOf(handler);
+		if (index !== -1){
+			handlers.splice(index, 1);
+		}
+	},
+	dispatch: function(type, event){
+		var handlers = (listeners[type] || []).slice();
 		for (var i = 0; i < handlers.length; i++){
 			handlers[i](event);
 		}
@@ -52,24 +61,20 @@ global.window = {
 };
 
 global.document = {
-	getElementById: function(){
-		return canvas;
+	readyState: "complete",
+	addEventListener: function(){},
+	// Only the canvas exists; main.js skips the hint when #hud is missing.
+	getElementById: function(id){
+		return id === "astronautAnimation" ? canvas : null;
 	}
 };
 
-global.$ = function(){
-	return {
-		ready: function(handler){
-			handler();
-		}
-	};
-};
-
-// Images never fire onload, so preload() stays pending and the harness calls
-// startGame() with its own fake images.
+// Images never fire onload, so Assets.load() stays pending and the harness
+// boots the game itself with fake assets.
 global.Image = function(){
 	this.width = 0;
 	this.height = 0;
+	this.complete = false;
 	this.src = "";
 };
 
