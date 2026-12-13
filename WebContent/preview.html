@@ -81,11 +81,21 @@
 
 				if (scene === "ground"){
 					window.__step(30);
+				} else if (scene === "walk"){
+					window.__placeOn(2, 700);
+					window.__step(4);
+					window.__key(39, true);
+					window.__step(14);
 				} else if (scene === "air"){
 					window.__placeOn(3, 260);
 					window.__step(6);
 					window.__key(38, true);
 					window.__step(20);
+				} else if (scene === "fall"){
+					window.__placeOn(3, 260);
+					window.__step(6);
+					window.__key(38, true);
+					window.__step(60);
 				} else if (scene === "fire"){
 					window.__placeOn(2, 760);
 					window.__step(6);

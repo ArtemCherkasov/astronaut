@@ -36,9 +36,16 @@ App.settings = {
 		height: 128,
 		z: 10,
 		walkSpeed: 240,
-		walkFrames: 6,
-		airFrame: 6,
-		frameDuration: 0.09,
+		frameDuration: 0.12,
+		shootFrameDuration: 0.18,
+		// Sprite sheet layout: idle, walk x3, shoot, jump up, jump down.
+		frames: {
+			idle: 0,
+			walk: [1, 2, 3],
+			shoot: 4,
+			jumpUp: 5,
+			jumpDown: 6
+		},
 		jumpSpeed: 960,			// apex = jumpSpeed^2 / (2 * gravity) ~ 256 px
 		jumpCutSpeed: 480,		// releasing the key early shortens the jump
 		coyoteTime: 0.10,

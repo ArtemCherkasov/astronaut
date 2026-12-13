@@ -17,12 +17,14 @@ App.Astronaut = function(scene, options){
 	this.image = options.image;
 
 	this.facing = 1;
-	this.frameIndex = 0;
+	this.frames = player.frames;
+	this.frameIndex = this.frames.idle;
+	this.walkIndex = 0;
 	this.frameTime = 0;
 	this.frameDuration = player.frameDuration;
 	this.walkSpeed = player.walkSpeed;
-	this.walkFrames = player.walkFrames;
-	this.airFrame = player.airFrame;
+	this.shootFrameDuration = player.shootFrameDuration;
+	this.shootTimer = 0;
 
 	this.vy = 0;
 	this.grounded = false;
@@ -94,35 +96,45 @@ App.Astronaut.prototype.update = function(dt, input){
 	this.platform = App.Physics.stepVertical(this, dt, world);
 	this.grounded = this.platform !== null;
 
-	this.updateFrame(dt, moving);
-
 	if (input.isDown("fire") && this.shootCooldown <= 0){
 		this.shoot();
 	}
+
+	this.updateFrame(dt, moving);
 };
 
 App.Astronaut.prototype.updateFrame = function(dt, moving){
+	if (this.shootTimer > 0){
+		this.shootTimer -= dt;
+	}
+
 	if (!this.grounded){
-		this.frameIndex = this.airFrame;
+		this.frameIndex = (this.vy < 0) ? this.frames.jumpUp : this.frames.jumpDown;
+		this.frameTime = 0;
+		this.walkIndex = 0;
+		return;
+	}
+
+	if (this.shootTimer > 0){
+		this.frameIndex = this.frames.shoot;
 		this.frameTime = 0;
 		return;
 	}
 
 	if (!moving){
-		this.frameIndex = 0;
+		this.frameIndex = this.frames.idle;
 		this.frameTime = 0;
+		this.walkIndex = 0;
 		return;
-	}
-
-	if (this.frameIndex >= this.walkFrames){
-		this.frameIndex = 0;			// landed straight into a run
 	}
 
 	this.frameTime += dt;
 	if (this.frameTime >= this.frameDuration){
 		this.frameTime -= this.frameDuration;
-		this.frameIndex = (this.frameIndex + 1) % this.walkFrames;
+		this.walkIndex = (this.walkIndex + 1) % this.frames.walk.length;
 	}
+
+	this.frameIndex = this.frames.walk[this.walkIndex];
 };
 
 App.Astronaut.prototype.drop = function(){
@@ -140,6 +152,7 @@ App.Astronaut.prototype.shoot = function(){
 
 	this.scene.spawnBlaster(muzzleX, muzzleY, this.facing);
 	this.shootCooldown = this.shootInterval;
+	this.shootTimer = this.shootFrameDuration;
 };
 
 App.Astronaut.prototype.render = function(context, originX, originY){

@@ -332,7 +332,7 @@ test("scene coordinates line up with the background viewport", function(){
 	assert.strictEqual(call[1], scene.camera.originY());
 });
 
-test("walk cycle never shows the airborne frame", function(){
+test("walk cycle uses only walk frames", function(){
 	placeOn(0, 200);
 
 	var seen = {};
@@ -344,37 +344,79 @@ test("walk cycle never shows the airborne frame", function(){
 	stubs.key(39, false);
 	stubs.step(1);
 
-	assert.ok(!seen[astronaut.airFrame], "air frame leaked into the walk cycle: " + Object.keys(seen).join(","));
-	assert.ok(seen[0] !== undefined && seen[1] !== undefined && seen[3] !== undefined);
+	var keys = Object.keys(seen).map(Number);
+	var walk = astronaut.frames.walk;
+	for (var k = 0; k < keys.length; k++){
+		assert.ok(walk.indexOf(keys[k]) !== -1, "frame " + keys[k] + " is not a walk frame (" + keys.join(",") + ")");
+	}
+	assert.ok(seen[walk[0]] && seen[walk[1]] && seen[walk[2]], "walk cycle did not run: " + keys.join(","));
 });
 
-test("airborne frame is used while falling", function(){
+test("idle frame when standing still", function(){
+	placeOn(0, 200);
+	stubs.step(5);
+	assert.strictEqual(astronaut.frameIndex, astronaut.frames.idle);
+});
+
+test("jump up and jump down use different frames", function(){
+	placeOn(0, 300);
+	stubs.key(38, true);
+	stubs.step(6);
+	assert.ok(astronaut.vy < 0, "not rising");
+	assert.strictEqual(astronaut.frameIndex, astronaut.frames.jumpUp);
+
+	for (var i = 0; i < 120 && astronaut.vy <= 0; i++){
+		stubs.step(1);
+	}
+	assert.ok(astronaut.vy > 0, "never started falling");
+	assert.strictEqual(astronaut.frameIndex, astronaut.frames.jumpDown, "falling pose expected");
+
+	stubs.key(38, false);
+	stubs.step(120);
+});
+
+test("shoot frame is shown while firing on the ground", function(){
+	placeOn(1, 300);
+	astronaut.shootCooldown = 0;
+	stubs.key(17, true);
+	stubs.step(3);
+	assert.strictEqual(astronaut.frameIndex, astronaut.frames.shoot);
+
+	stubs.key(17, false);
+	for (var i = 0; i < 60 && astronaut.shootTimer > 0; i++){
+		stubs.step(1);
+	}
+	assert.strictEqual(astronaut.frameIndex, astronaut.frames.idle);
+	stubs.step(400);
+});
+
+test("airborne frame is used while falling off an edge", function(){
 	placeOn(2, 620);
 	stubs.key(37, true);
 	for (var i = 0; i < 60 && astronaut.grounded; i++){
 		stubs.step(1);
 	}
 	assert.strictEqual(astronaut.grounded, false, "never left the tier");
-	assert.strictEqual(astronaut.frameIndex, astronaut.airFrame);
+	assert.strictEqual(astronaut.frameIndex, astronaut.frames.jumpDown);
 	stubs.key(37, false);
 	stubs.step(240);
 });
 
-test("landing while walking never shows the airborne frame on the ground", function(){
+test("landing while walking shows a walk frame, never an air frame", function(){
 	placeOn(2, 700);
 	stubs.key(37, true);
 	for (var i = 0; i < 90 && astronaut.grounded; i++){
 		stubs.step(1);
 	}
 	assert.strictEqual(astronaut.grounded, false);
-	assert.strictEqual(astronaut.frameIndex, astronaut.airFrame);
+	assert.strictEqual(astronaut.frameIndex, astronaut.frames.jumpDown);
 
 	for (i = 0; i < 120 && !astronaut.grounded; i++){
 		stubs.step(1);
 	}
 
 	assert.ok(astronaut.grounded, "never landed");
-	assert.ok(astronaut.frameIndex < astronaut.walkFrames, "air frame drawn on the ground: " + astronaut.frameIndex);
+	assert.ok(astronaut.frames.walk.indexOf(astronaut.frameIndex) !== -1, "non-walk frame on the ground: " + astronaut.frameIndex);
 	stubs.key(37, false);
 	stubs.step(2);
 });
